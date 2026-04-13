@@ -1,0 +1,35 @@
+name: Nginx-Deploy SSM and S3
+on:
+  push:
+    branches: ["main"]
+jobs:
+  deploy:
+    name: Deploy to AWS
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: 소스 코드 가져오기
+        uses: actions/checkout@v4
+
+      - name: AWS 자격 증명 설정
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_ID }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: S3 버킷으로 파일 업로드
+        run: |
+          aws s3 sync html/ s3://${{ secrets.S3_BUCKET_NAME }}/html/ --delete # html전체 동기화
+      - name: S3에서 SSM을 이용해 EC2로 배포
+        run: |
+          aws ssm send-command \
+            --instance-ids ${{ secrets.EC2_INSTANCE_ID }} \
+            --document-name "AWS-RunshellScript" \
+            --parameters "command=[
+                \"sudo aws sync s3://${{ secrets.S3_BUCKET_NAME }}/html/ /usr/share/nginx/html/ --delete\",
+                \"sudo chown -R ec2-user:nginx /usr/share/nginx/html/\",
+                \"sudo systemctl reload nginx\"
+            ]" \
+            --region ${{ secrets.AWS_REGION }} \
+            --comment "SSM을 이용한 git-S3-EC2 배포"
